@@ -15,7 +15,7 @@ const { normalizeInstagramId, isValidInstagramId, parseInstagramLink } = require
 const { normalizeMobileNumber } = require("../utils/normalizeMobileNumber");
 const uploadImage = require("../utils/localUpload.util");
 const deleteImage = require("../utils/deleteLocalFile");
-const { ensureLetsRunFresh, isLetsRunConfigured } = require("./letsRunContactSync.service");
+const contactSync = require("./contactSync.service");
 
 // ================= MEMBER PHOTO HELPERS =================
 // Profile photo + spouse profile photo arrive as multer files
@@ -292,9 +292,19 @@ const importMembers = async (
   buffer,
   fileName,
   adminId,
-  { dryRun = false, mode = "valid" } = {}
+  { dryRun = false, mode = "valid", source } = {}
 ) => {
   const importAll = mode === "all";
+  // Source = which app these contacts belong to. Another app -> they are saved in
+  // THAT app's database (and shown here with its tag).
+  const target = contactSync.ALL_TAGS.includes(source) ? source : contactSync.SELF;
+  const foreign = target !== contactSync.SELF;
+  if (foreign && !dryRun && !contactSync.connectedSystems()[target]) {
+    throw new AppError(
+      `${contactSync.LABEL[target]} database is not connected. Add its MONGO address to the .env and restart the server.`,
+      400
+    );
+  }
   const rows = await parseMembersFile(buffer, fileName);
 
   // Numbers on the Block List are rejected: they are never saved (not even
@@ -443,7 +453,7 @@ const importMembers = async (
     }
 
     // Already in Member List -> update that member.
-    if (existingIdByMobile.has(mobile)) {
+    if (!foreign && existingIdByMobile.has(mobile)) {
       const id = existingIdByMobile.get(mobile);
       const set = buildUpdate(data);
       // New references are added to the member's existing ones, never replace them.
@@ -490,7 +500,26 @@ const importMembers = async (
     return saved;
   };
 
-  if (!dryRun) {
+  if (!dryRun && foreign) {
+    // Saved in the other app's database; same number there = merged, never twice.
+    let saved = 0;
+    for (const doc of toInsert) {
+      try {
+        const written = await contactSync.writeToSystem(target, doc, adminId);
+        if (written.blocked) {
+          blockedCount += 1;
+          continue;
+        }
+        await contactSync.applyIncoming(doc, target);
+        saved += 1;
+      } catch (error) {
+        failureCount += 1;
+      }
+    }
+    updatedCount = 0;
+    flaggedCount = 0;
+    successCount = saved + mergedInFileCount;
+  } else if (!dryRun) {
     const inserted = toInsert.length ? await insertAll(toInsert) : 0;
 
     // Several rows for one existing member are applied in file order.
@@ -515,6 +544,8 @@ const importMembers = async (
 
   return {
     dryRun,
+    source: target,
+    sourceLabel: contactSync.LABEL[target],
     mode: importAll ? "all" : "valid",
     totalRows: rows.length,
     successCount,
@@ -608,6 +639,13 @@ const getGuestListPresence = async (activeEventIds = []) => {
   return { mobiles: [...byMobile.keys()], byMobile };
 };
 
+// Contacts that belong to one app. This app's own contacts also include the old
+// ones saved before tags existed (no `sources`).
+const sourceFilter = (tag) =>
+  tag === contactSync.SELF
+    ? { $or: [{ sources: tag }, { sources: { $exists: false } }] }
+    : { sources: tag };
+
 const buildMemberQuery = (
   query = {},
   activeEventIds = [],
@@ -642,11 +680,9 @@ const buildMemberQuery = (
     });
   }
 
-  // Source tab: City Lifestyle / Let's Run (a number in both shows under both).
-  if (query.source === "lr") {
-    and.push({ sources: "lr" });
-  } else if (query.source === "cl") {
-    and.push({ $or: [{ sources: "cl" }, { sources: { $exists: false } }] });
+  // Source tab: City Lifestyle / Let's Run / Cafe Launching (a number in two shows under both).
+  if (contactSync.ALL_TAGS.includes(query.source)) {
+    and.push(sourceFilter(query.source));
   }
 
   if (query.profession) {
@@ -709,8 +745,8 @@ const buildMemberQuery = (
 };
 
 const getAllMembers = async (query = {}) => {
-  // Let's Run contacts are copied in (first time: wait, later: in the background).
-  await ensureLetsRunFresh();
+  // The contacts of the other two apps are copied in (first time: wait, later: in the background).
+  await contactSync.ensureFresh();
 
   const page = Math.max(Number(query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(query.limit) || 10, 1), 100000);
@@ -742,7 +778,7 @@ const getAllMembers = async (query = {}) => {
   // Numbers on the All / Not in Guest List / In Guest List tabs (whole
   // directory, independent of search and other filters).
   // Blocked members are left out of every tab except "Blocked".
-  const [all, inGuestList, invalidCount, duplicateCount, blockedCount, clCount, lrCount] = await Promise.all([
+  const [all, inGuestList, invalidCount, duplicateCount, blockedCount, clCount, lrCount, cafeCount] = await Promise.all([
     Member.countDocuments(notBlocked),
     Member.countDocuments({
       ...notBlocked,
@@ -754,8 +790,9 @@ const getAllMembers = async (query = {}) => {
     Member.countDocuments({ ...notBlocked, mobileStatus: "invalid" }),
     Member.countDocuments({ ...notBlocked, mobileStatus: "duplicate" }),
     blockedMatch ? Member.countDocuments(blockedMatch) : Promise.resolve(0),
-    Member.countDocuments({ ...notBlocked, $or: [{ sources: "cl" }, { sources: { $exists: false } }] }),
-    Member.countDocuments({ ...notBlocked, sources: "lr" }),
+    Member.countDocuments({ ...notBlocked, ...sourceFilter("cl") }),
+    Member.countDocuments({ ...notBlocked, ...sourceFilter("lr") }),
+    Member.countDocuments({ ...notBlocked, ...sourceFilter("cafe") }),
   ]);
   const needsFix = invalidCount + duplicateCount;
 
@@ -787,8 +824,11 @@ const getAllMembers = async (query = {}) => {
       duplicate: duplicateCount,
       cl: clCount,
       lr: lrCount,
+      cafe: cafeCount,
     },
-    letsRunConnected: isLetsRunConfigured(),
+    // which apps are connected: { cl, lr, cafe } (this app is always true)
+    connected: contactSync.connectedSystems(),
+    selfSource: contactSync.SELF,
     pagination: {
       total,
       page,
@@ -1298,14 +1338,16 @@ const deleteMember = async (id) => {
   const current = await Member.findById(id).select("sources").lean();
   if (!current) throw new AppError("Contact not found", 404);
 
-  // Let's Run-only contact: it belongs to Let's Run - delete it there.
-  const sources = current.sources && current.sources.length ? current.sources : ["cl"];
-  if (!sources.includes("cl")) {
-    throw new AppError("This contact belongs to Let's Run. Delete it in Let's Run.", 400);
+  // A contact of another app only: it belongs there - delete it there.
+  const SELF = contactSync.SELF;
+  const sources = current.sources && current.sources.length ? current.sources : [SELF];
+  if (!sources.includes(SELF)) {
+    const where = sources.map((t) => contactSync.LABEL[t] || t).join(" / ");
+    throw new AppError(`This contact belongs to ${where}. Delete it there.`, 400);
   }
-  // In both City Lifestyle and Let's Run: it stays as a Let's Run contact.
-  if (sources.includes("lr")) {
-    const kept = await Member.findByIdAndUpdate(id, { $pull: { sources: "cl" } }, { new: true });
+  // In this app AND another app: it stays as the other app's contact.
+  if (sources.length > 1) {
+    const kept = await Member.findByIdAndUpdate(id, { $pull: { sources: SELF } }, { new: true });
     return kept;
   }
 
