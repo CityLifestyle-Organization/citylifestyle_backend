@@ -19,7 +19,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const UPLOAD_ROOT = path.join(__dirname, "..", "uploads");
+const UPLOAD_ROOT = process.env.UPLOAD_DIR
+  ? path.resolve(process.env.UPLOAD_DIR)
+  : path.join(__dirname, "..", "uploads");
 
 const PUBLIC_BASE_URL = (process.env.PUBLIC_API_URL || "https://api.citylifestyleindia.com")
   .trim()
