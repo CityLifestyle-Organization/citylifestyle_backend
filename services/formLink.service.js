@@ -506,7 +506,7 @@ const releaseSlotsForContacts = async (contacts = [], opts = {}) => {
 };
 
 // Public-form fields -> Member fields.
-const saveAsMember = async (data, link, files = null) => {
+const saveAsMember = async (data, link, files = null, source = "", sources = null) => {
   const categoryName = async (id) => {
     if (!id) return "";
     const category = await CompanyCategory.findById(id).select("name").lean();
@@ -537,7 +537,8 @@ const saveAsMember = async (data, link, files = null) => {
         : Array.isArray(data.references)
         ? data.references
         : [],
-      source: link ? "Form Link" : "Public Form",
+      source: link ? "Form Link" : source || "Public Form",
+      ...(sources ? { sources } : {}),
     },
     (link && link.createdBy) || null,
     files
@@ -710,6 +711,31 @@ const addToContactBookIfMissing = async (data, link = null, files = null) => {
   }
 };
 
+// /creator form: the creator goes ONLY to the Contact Book (Member List), with
+// Source = "City Lifestyle" (tag "creator"). Not added to the Guest List. If the
+// number is already in the Contact Book no new row is added: only the Reference
+// is merged and the "creator" tag is added. Unlike addToContactBookIfMissing,
+// an error here is thrown so the person is told.
+const saveCreatorToContactBook = async (data, files = null) => {
+  const local = (normalizeMobileNumber(data.whatsappNumber) || "").slice(2);
+  const inContactBook = local
+    ? await Member.exists({ mobile: local, mobileStatus: "valid" })
+    : false;
+
+  if (inContactBook) {
+    await mergeReferencesIntoMember(local, submissionReferences(data, null));
+    const member = await Member.findOne({ mobile: local, mobileStatus: "valid" })
+      .select("sources")
+      .lean();
+    const current = member?.sources && member.sources.length ? member.sources : ["cl"];
+    if (member && !current.includes("creator")) {
+      await Member.updateOne({ _id: member._id }, { $set: { sources: [...current, "creator"] } });
+    }
+    return;
+  }
+  await saveAsMember(data, null, files, "City Lifestyle", ["creator"]);
+};
+
 // Number is already a GUEST (second link / second submit): the guest row is
 // merged by mergeIntoExistingGuest; the Contact Book member (if any) only
 // gets the new Reference name. Never creates a member, never throws.
@@ -732,6 +758,7 @@ module.exports = {
   attachLink,
   submitThroughLink,
   addToContactBookIfMissing,
+  saveCreatorToContactBook,
   mergeReferenceIntoContactBook,
   releaseSlotsForContacts,
   releaseSlot,

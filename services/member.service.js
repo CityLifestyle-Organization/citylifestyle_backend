@@ -641,6 +641,11 @@ const getGuestListPresence = async (activeEventIds = []) => {
 
 // Contacts that belong to one app. This app's own contacts also include the old
 // ones saved before tags existed (no `sources`).
+// "creator" = the City Lifestyle tag: contacts that came from the /creator form.
+// It belongs to THIS app only (never synced to / from another app).
+const CREATOR_TAG = "creator";
+const SOURCE_TAGS = [...contactSync.ALL_TAGS, CREATOR_TAG];
+
 const sourceFilter = (tag) =>
   tag === contactSync.SELF
     ? { $or: [{ sources: tag }, { sources: { $exists: false } }] }
@@ -681,7 +686,7 @@ const buildMemberQuery = (
   }
 
   // Source tab: City Lifestyle / Let's Run / Cafe Launching (a number in two shows under both).
-  if (contactSync.ALL_TAGS.includes(query.source)) {
+  if (SOURCE_TAGS.includes(query.source)) {
     and.push(sourceFilter(query.source));
   }
 
@@ -778,7 +783,7 @@ const getAllMembers = async (query = {}) => {
   // Numbers on the All / Not in Guest List / In Guest List tabs (whole
   // directory, independent of search and other filters).
   // Blocked members are left out of every tab except "Blocked".
-  const [all, inGuestList, invalidCount, duplicateCount, blockedCount, clCount, lrCount, cafeCount] = await Promise.all([
+  const [all, inGuestList, invalidCount, duplicateCount, blockedCount, clCount, lrCount, cafeCount, creatorCount] = await Promise.all([
     Member.countDocuments(notBlocked),
     Member.countDocuments({
       ...notBlocked,
@@ -793,6 +798,7 @@ const getAllMembers = async (query = {}) => {
     Member.countDocuments({ ...notBlocked, ...sourceFilter("cl") }),
     Member.countDocuments({ ...notBlocked, ...sourceFilter("lr") }),
     Member.countDocuments({ ...notBlocked, ...sourceFilter("cafe") }),
+    Member.countDocuments({ ...notBlocked, ...sourceFilter(CREATOR_TAG) }),
   ]);
   const needsFix = invalidCount + duplicateCount;
 
@@ -825,6 +831,7 @@ const getAllMembers = async (query = {}) => {
       cl: clCount,
       lr: lrCount,
       cafe: cafeCount,
+      creator: creatorCount,
     },
     // which apps are connected: { cl, lr, cafe } (this app is always true)
     connected: contactSync.connectedSystems(),
@@ -1266,6 +1273,10 @@ const createMember = async (body = {}, adminId = null, files = null) => {
       references,
       source: text(body.source),
       remark: text(body.remark),
+      // /creator form: tag "creator" (shown as City Lifestyle) instead of the default "cl".
+      ...(Array.isArray(body.sources) && body.sources[0] === CREATOR_TAG
+        ? { sources: [CREATOR_TAG] }
+        : {}),
       ...extra,
       ...photoFields,
       memberStatus: normalizeMemberStatus(body.memberStatus),
@@ -1339,15 +1350,17 @@ const deleteMember = async (id) => {
   if (!current) throw new AppError("Contact not found", 404);
 
   // A contact of another app only: it belongs there - delete it there.
+  // This app's own tags: "cl" and "creator" (City Lifestyle).
   const SELF = contactSync.SELF;
+  const OWN = [SELF, CREATOR_TAG];
   const sources = current.sources && current.sources.length ? current.sources : [SELF];
-  if (!sources.includes(SELF)) {
+  if (!sources.some((t) => OWN.includes(t))) {
     const where = sources.map((t) => contactSync.LABEL[t] || t).join(" / ");
     throw new AppError(`This contact belongs to ${where}. Delete it there.`, 400);
   }
   // In this app AND another app: it stays as the other app's contact.
-  if (sources.length > 1) {
-    const kept = await Member.findByIdAndUpdate(id, { $pull: { sources: SELF } }, { new: true });
+  if (sources.some((t) => !OWN.includes(t))) {
+    const kept = await Member.findByIdAndUpdate(id, { $pullAll: { sources: OWN } }, { new: true });
     return kept;
   }
 
