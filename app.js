@@ -112,22 +112,16 @@ app.use("/api/contact-event-history", contactEventHistoryRoutes);
 // app.use("/api/editions", editionRoutes);
 // company categories (same as above — was implemented but never mounted)
 app.use("/api/company-categories", companyCategoryRoutes);
-
 // crew (Crew List + Crew Category)
 app.use("/api/crew-categories", crewCategoryRoutes);
 app.use("/api/crew", crewRoutes);
-
-
 // Block List: block a person (by mobile) with a reason; flagged everywhere
 app.use("/api/blocklist", require("./routes/blocklist.routes"));
-
 // members (Member List -> import from Excel/CSV, move to Guest List)
 app.use("/api/members", memberRoutes);
-
 // image 
 app.use("/uploads", express.static(UPLOAD_ROOT));
 app.use("/api/uploads", express.static(UPLOAD_ROOT));
-
 // ---------- 404 Handler ----------
 app.use((req, res) => {
   res.status(404).json({
