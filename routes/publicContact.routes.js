@@ -21,6 +21,15 @@ const {
 // form; the only differences are: no login, createdBy is empty, the response
 // never returns the saved contact, and submissions are rate-limited.
 
+// City Lifestyle app (APP_TAG=creator): ONLY the creator form exists here.
+// The Parv form (/form) and its share links are not part of this app.
+router.use((req, res, next) => {
+  if (require("../config/appTag").APP_TAG === "creator" && req.query.form !== "creator") {
+    return res.status(404).json({ success: false, message: "This form is not available." });
+  }
+  return next();
+});
+
 const contactUpload = upload.publicPhotoUpload.fields([
   { name: "profileImage", maxCount: 1 },
   { name: "spouseProfileImage", maxCount: 1 },
@@ -174,6 +183,11 @@ const prepareCreatorForm = (req, res, next) => {
     req.body.entryType = "Single";
     delete req.body.persons;
 
+    // City Lifestyle creator form: the Instagram link is COMPULSORY.
+    if (require("../config/appTag").APP_TAG === "creator" && !String(req.body.instagramId || "").trim()) {
+      throw new AppError("Instagram Link is required.", 400);
+    }
+
     // The shared validator / Contact Book still need a value, so fill a default.
     if (!String(req.body.area || "").trim()) req.body.area = "-";
     if (!Array.isArray(req.body.references) || req.body.references.length === 0) {
@@ -288,8 +302,9 @@ router.post(
 
       return res.status(201).json({
         success: true,
-        message:
-          "Thank you! Your details have been received. Our team will review them and inform you whether your participation in Parv is confirmed.",
+        message: isCreatorForm(req)
+          ? "Thank you! Your details have been received successfully."
+          : "Thank you! Your details have been received. Our team will review them and inform you whether your participation in Parv is confirmed.",
       });
     } catch (error) {
       next(error);

@@ -37,6 +37,8 @@ const corsOptions = {
     "https://www.citytoppers.in",
     "https://citylifestyle-frontend-y9y3.vercel.app",
     "http://localhost:5173",
+    // extra domains (comma separated) e.g. https://parv.citylifestyleindia.com
+    ...String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean),
     "https://localhost",
     "capacitor://localhost",
   ],
@@ -88,10 +90,6 @@ app.use("/api/public/registration", publicRegistrationRoutes);
 app.use("/api/public/invitation", publicInvitationRoutes);
 // Public contact form (/city-lifestyle) - no login, rate-limited
 app.use("/api/public/contact", publicContactRoutes);
-// Public Sparkle form (/city-sparkle) - no login, rate-limited. Saved ONLY in Sparkle Inquiry.
-app.use("/api/public/sparkle", require("./routes/publicSparkle.routes"));
-// Admin panel -> Sparkle Inquire
-app.use("/api/sparkle-inquiries", require("./routes/sparkleInquiry.routes"));
 // Attendance reminder Yes / No pages (/rsvp/yes/:token, /rsvp/no/:token) - no login
 app.use("/api/public/rsvp", publicRsvpRoutes);
 // Guest card link (/guest-card): guest uploads a photo + types a name, downloads the card - no login

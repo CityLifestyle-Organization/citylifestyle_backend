@@ -727,7 +727,7 @@ const saveCreatorToContactBook = async (data, files = null) => {
     const member = await Member.findOne({ mobile: local, mobileStatus: "valid" })
       .select("sources")
       .lean();
-    const current = member?.sources && member.sources.length ? member.sources : ["cl"];
+    const current = member?.sources && member.sources.length ? member.sources : [require("../config/appTag").APP_TAG];
     if (member && !current.includes("creator")) {
       await Member.updateOne({ _id: member._id }, { $set: { sources: [...current, "creator"] } });
     }

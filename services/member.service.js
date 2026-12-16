@@ -641,10 +641,9 @@ const getGuestListPresence = async (activeEventIds = []) => {
 
 // Contacts that belong to one app. This app's own contacts also include the old
 // ones saved before tags existed (no `sources`).
-// "creator" = the City Lifestyle tag: contacts that came from the /creator form.
-// It belongs to THIS app only (never synced to / from another app).
+// "creator" = the City Lifestyle tag (own app, own database, see config/appTag.js).
 const CREATOR_TAG = "creator";
-const SOURCE_TAGS = [...contactSync.ALL_TAGS, CREATOR_TAG];
+const SOURCE_TAGS = [...new Set([...contactSync.ALL_TAGS, CREATOR_TAG])];
 
 const sourceFilter = (tag) =>
   tag === contactSync.SELF
@@ -783,7 +782,7 @@ const getAllMembers = async (query = {}) => {
   // Numbers on the All / Not in Guest List / In Guest List tabs (whole
   // directory, independent of search and other filters).
   // Blocked members are left out of every tab except "Blocked".
-  const [all, inGuestList, invalidCount, duplicateCount, blockedCount, clCount, lrCount, cafeCount, creatorCount] = await Promise.all([
+  const [all, inGuestList, invalidCount, duplicateCount, blockedCount, clCount, lrCount, cafeCount, creatorCount, sparkleCount] = await Promise.all([
     Member.countDocuments(notBlocked),
     Member.countDocuments({
       ...notBlocked,
@@ -799,6 +798,7 @@ const getAllMembers = async (query = {}) => {
     Member.countDocuments({ ...notBlocked, ...sourceFilter("lr") }),
     Member.countDocuments({ ...notBlocked, ...sourceFilter("cafe") }),
     Member.countDocuments({ ...notBlocked, ...sourceFilter(CREATOR_TAG) }),
+    Member.countDocuments({ ...notBlocked, ...sourceFilter("sparkle") }),
   ]);
   const needsFix = invalidCount + duplicateCount;
 
@@ -832,6 +832,7 @@ const getAllMembers = async (query = {}) => {
       lr: lrCount,
       cafe: cafeCount,
       creator: creatorCount,
+      sparkle: sparkleCount,
     },
     // which apps are connected: { cl, lr, cafe } (this app is always true)
     connected: contactSync.connectedSystems(),
@@ -1350,9 +1351,9 @@ const deleteMember = async (id) => {
   if (!current) throw new AppError("Contact not found", 404);
 
   // A contact of another app only: it belongs there - delete it there.
-  // This app's own tags: "cl" and "creator" (City Lifestyle).
+  // This app's own tag only (APP_TAG). Contacts copied from another app are read-only here.
   const SELF = contactSync.SELF;
-  const OWN = [SELF, CREATOR_TAG];
+  const OWN = [SELF];
   const sources = current.sources && current.sources.length ? current.sources : [SELF];
   if (!sources.some((t) => OWN.includes(t))) {
     const where = sources.map((t) => contactSync.LABEL[t] || t).join(" / ");

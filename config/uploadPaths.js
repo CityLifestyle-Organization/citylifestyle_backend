@@ -41,7 +41,6 @@ const FOLDER_MAP = {
   "event-management/qr-codes": "qr-codes",
   "event-management/ticket-pdfs": "ticket-pdfs",
   "event-management/invite-cards": "invite-cards",
-  "event-management/sparkle-inquiries": "sparkle-inquiries",
 };
 
 const KNOWN_SUBFOLDERS = Object.values(FOLDER_MAP);

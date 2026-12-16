@@ -1,6 +1,6 @@
 const CompanyCategory = require("../models/companycategory.model");
 
-// The public forms (/form and /city-sparkle) only offer these two Company
+// The public forms (/form) only offer these two Company
 // Categories. Any other category is refused.
 const PUBLIC_CATEGORY_NAMES = [
   /^\s*gen[\s-]*z\s+influencers?\s*$/i,
