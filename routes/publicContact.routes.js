@@ -35,12 +35,8 @@ const contactUpload = upload.publicPhotoUpload.fields([
   { name: "spouseProfileImage", maxCount: 1 },
 ]);
 
-// The public form (/form) only offers these two Company Categories, and one
-// of them is compulsory. Any other category is refused.
-const PUBLIC_CATEGORY_NAMES = [
-  /^\s*gen[\s-]*z\s+influencers?\s*$/i,
-  /^\s*influencers?\s*(&|and)\s*content\s*creators?\s*$/i,
-];
+// The public form (/form) offers ALL Company Categories of the panel (Company Category page)
+// that are not deleted and not inactive. One of them is compulsory.
 
 // The /creator page (POST/GET ...?form=creator) has ONE category: "Creator".
 // It is created automatically the first time if it does not exist yet.
@@ -70,15 +66,17 @@ const findCreatorCategory = async () => {
 const findPublicCategories = async (creator = false) => {
   if (creator) return findCreatorCategory();
 
-  const categories = await CompanyCategory.find({ isDeleted: { $ne: true } })
+  return CompanyCategory.find({
+    isDeleted: { $ne: true },
+    status: { $ne: "inactive" },
+  })
     .select("name")
+    .sort({ name: 1 })
+    .collation({ locale: "en", strength: 2 })
     .lean();
-  return PUBLIC_CATEGORY_NAMES.map((re) =>
-    categories.find((c) => re.test(c.name || ""))
-  ).filter(Boolean);
 };
 
-// Category dropdown for the public form (id + name only) - the two allowed categories.
+// Category dropdown for the public form (id + name only) - all active Company Categories.
 router.get("/categories", async (req, res, next) => {
   try {
     const allowed = await findPublicCategories(isCreatorForm(req));
@@ -156,7 +154,7 @@ router.get("/status", async (req, res, next) => {
 });
 
 // Company Category is compulsory on the public form and must be one of the
-// two allowed categories (never trusts what the browser sent).
+// categories offered above (never trusts what the browser sent).
 const requirePublicCategory = async (req, res, next) => {
   try {
     const sent = String(req.body.companyCategory || "").trim();
