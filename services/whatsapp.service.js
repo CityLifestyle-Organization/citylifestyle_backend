@@ -217,7 +217,7 @@ const sendMediaTemplateMessage = async ({
 // Used for approved WhatsApp templates that have NO header/media
 // component -- e.g. the public-registration-link template
 // ("event_registration_link", see
-// utils/buildRegistrationBodyParams.js for its exact {{1}}-{{4}}
+// (old registration-link template, removed) for its exact {{1}}-{{4}}
 // mapping). Kept entirely separate from sendMediaTemplateMessage above
 // (which always attaches an image header for the QR template) so the
 // existing QR WhatsApp flow can never be affected by changes made here.
