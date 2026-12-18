@@ -31,11 +31,8 @@ const app = express();
 // ---------- Core Middlewares ----------
 const corsOptions = {
   origin: [
-    "https://citylifestyleindia.com",
-    "https://www.citylifestyleindia.com",
-    "https://citytoppers.in",
-    "https://www.citytoppers.in",
-    "https://citylifestyle-frontend-y9y3.vercel.app",
+    "https://parv.citylifestyleindia.com",
+    "https://parv.www.citylifestyleindia.com",
     "http://localhost:5173",
     // extra domains (comma separated) e.g. https://parv.citylifestyleindia.com
     ...String(process.env.CORS_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean),
