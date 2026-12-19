@@ -24,6 +24,10 @@ const {
 // City Lifestyle app (APP_TAG=creator): ONLY the creator form exists here.
 // The Parv form (/form) and its share links are not part of this app.
 router.use((req, res, next) => {
+  // The creator form belongs to the City Lifestyle app only - Parv (and the other apps) do not have it.
+  if (require("../config/appTag").APP_TAG !== "creator" && req.query.form === "creator") {
+    return res.status(404).json({ success: false, message: "This form is not available." });
+  }
   if (require("../config/appTag").APP_TAG === "creator" && req.query.form !== "creator") {
     return res.status(404).json({ success: false, message: "This form is not available." });
   }
